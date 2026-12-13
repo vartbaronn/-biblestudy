@@ -390,7 +390,7 @@ const flat = c => c.map(x=>typeof x==='string'?x:x.text||(x.heading??'')).join('
 let request=0, toTop=false;
 const goTop=()=>{ scrollTo(0,0); if(document.scrollingElement) document.scrollingElement.scrollTop=0 };
 async function show(){
-  renderPages();
+  renderPages(); $('book').textContent=(books.find(b=>b.id===state.book)?.name||'')+' ▾';
   const me=++request, want=key(); save();
   $('msg').textContent='جارٍ التحميل…'; $('text').replaceChildren(); svg.replaceChildren(); verses={}; lastSel=[];
   try{
@@ -422,23 +422,32 @@ function chapters(){
 }
 // قائمة الأسفار مقسومة: العهد القديم ثم العهد الجديد (يبدأ من متى)
 const TESTAMENTS={arb:['العهد القديم','العهد الجديد'],eng:['Old Testament','New Testament'],deu:['Altes Testament','Neues Testament'],fra:['Ancien Testament','Nouveau Testament']};
-function bookOptions(){
+let testament=0; // 0 = القديم، 1 = الجديد
+function drawBooks(){
   const [ot,nt]=TESTAMENTS[current().language]||TESTAMENTS.arb, cut=books.findIndex(b=>b.id==='MAT');
-  const group=(label,list)=>{ const g=document.createElement('optgroup'); g.label=label; g.append(...list.map(b=>new Option(b.name,b.id))); return g };
-  $('book').replaceChildren(...(cut<0 ? [group(ot,books)] : [group(ot,books.slice(0,cut)), group(nt,books.slice(cut))]));
-  $('book').value=state.book;
+  const list = cut<0 ? books : testament ? books.slice(cut) : books.slice(0,cut);
+  $('testTabs').replaceChildren(...(cut<0 ? [] : [[ot,0],[nt,1]].map(([t,i])=>btn(t,testament===i,()=>{ testament=i; drawBooks() }))));
+  $('bookGrid').replaceChildren(...list.map(b=>btn(b.name,b.id===state.book,()=>{
+    $('booksDlg').close(); state.book=b.id; state.ch=1; chapters(); toTop=true; show(); goTop();
+  })));
 }
+function openBooks(){
+  const cut=books.findIndex(b=>b.id==='MAT');
+  testament = cut>=0 && books.findIndex(b=>b.id===state.book)>=cut ? 1 : 0;
+  drawBooks(); $('booksDlg').showModal();
+}
+$('book').onclick=openBooks;
 async function loadBooks(){
   books=(await bible(current())).map(b=>({id:b.id, name:b.name, numberOfChapters:b.chapters.length}));
   if(!books.some(b=>b.id===state.book)){ state.book=books[0].id; state.ch=1 }
-  bookOptions(); chapters(); await show();
+  chapters(); await show();
 }
 function step(n){
   if(!books.length) return;
   let i=books.findIndex(b=>b.id===state.book), c=state.ch+n;
   if(c<1){ if(!i) return; c=books[--i].numberOfChapters }
   else if(c>books[i].numberOfChapters){ if(i===books.length-1) return; i++; c=1 }
-  state.book=books[i].id; state.ch=c; $('book').value=state.book; chapters(); toTop=true; show(); goTop();
+  state.book=books[i].id; state.ch=c; chapters(); toTop=true; show(); goTop();
 }
 /* ---------- التنقل بين الإصحاحات بالسحب ---------- */
 let sw=null;
@@ -460,7 +469,6 @@ addEventListener('keydown',e=>{
   step(e.key===next ? 1 : -1);
 });
 $('tr').onchange=e=>{state.tr=e.target.value; $('settings').close(); loadBooks().catch(fail)};
-$('book').onchange=e=>{state.book=e.target.value; state.ch=1; chapters(); toTop=true; show(); goTop()};
 $('ch').onchange=e=>{state.ch=+e.target.value; toTop=true; show(); goTop()};
 function size(n){ state.size=Math.max(16,Math.min(48,state.size+n)); document.documentElement.style.setProperty('--size',state.size+'px'); save(); redraw() }
 $('bigger').onclick=()=>size(2); $('smaller').onclick=()=>size(-2);
