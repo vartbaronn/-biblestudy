@@ -387,7 +387,8 @@ async function toggleRefs(wrap,p,n){
 
 /* ---------- عرض النص ---------- */
 const flat = c => c.map(x=>typeof x==='string'?x:x.text||(x.heading??'')).join(' ').replace(/\s+/g,' ').trim();
-let request=0;
+let request=0, toTop=false;
+const goTop=()=>{ scrollTo(0,0); if(document.scrollingElement) document.scrollingElement.scrollTop=0 };
 async function show(){
   renderPages();
   const me=++request, want=key(); save();
@@ -409,8 +410,9 @@ async function show(){
       p.append(num,span); wrap.append(p); if(state.xrefs!==false && refsFor(item.number)?.length) addInfo(wrap,p,item.number); $('text').append(wrap); verses[item.number]=span;
     }
     $('msg').textContent = window.Highlight ? '' : 'التلوين يحتاج إلى متصفح محدّث.';
+    if(toTop){ goTop(); requestAnimationFrame(goTop) }
     await document.fonts.ready;
-    if(want===key()){ paint(); redraw() }
+    if(want===key()){ paint(); redraw(); if(toTop){ goTop(); toTop=false } }
   }catch(e){ if(me===request) $('msg').textContent=missing() }
 }
 function options(sel,list,value){ sel.replaceChildren(...list.map(([v,l])=>new Option(l,v))); sel.value=value }
@@ -418,17 +420,25 @@ function chapters(){
   const b=books.find(b=>b.id===state.book);
   options($('ch'), Array.from({length:b.numberOfChapters},(_,i)=>[i+1,i+1]), state.ch);
 }
+// قائمة الأسفار مقسومة: العهد القديم ثم العهد الجديد (يبدأ من متى)
+const TESTAMENTS={arb:['العهد القديم','العهد الجديد'],eng:['Old Testament','New Testament'],deu:['Altes Testament','Neues Testament'],fra:['Ancien Testament','Nouveau Testament']};
+function bookOptions(){
+  const [ot,nt]=TESTAMENTS[current().language]||TESTAMENTS.arb, cut=books.findIndex(b=>b.id==='MAT');
+  const group=(label,list)=>{ const g=document.createElement('optgroup'); g.label=label; g.append(...list.map(b=>new Option(b.name,b.id))); return g };
+  $('book').replaceChildren(...(cut<0 ? [group(ot,books)] : [group(ot,books.slice(0,cut)), group(nt,books.slice(cut))]));
+  $('book').value=state.book;
+}
 async function loadBooks(){
   books=(await bible(current())).map(b=>({id:b.id, name:b.name, numberOfChapters:b.chapters.length}));
   if(!books.some(b=>b.id===state.book)){ state.book=books[0].id; state.ch=1 }
-  options($('book'), books.map(b=>[b.id,b.name]), state.book); chapters(); await show();
+  bookOptions(); chapters(); await show();
 }
 function step(n){
   if(!books.length) return;
   let i=books.findIndex(b=>b.id===state.book), c=state.ch+n;
   if(c<1){ if(!i) return; c=books[--i].numberOfChapters }
   else if(c>books[i].numberOfChapters){ if(i===books.length-1) return; i++; c=1 }
-  state.book=books[i].id; state.ch=c; $('book').value=state.book; chapters(); show(); scrollTo(0,0);
+  state.book=books[i].id; state.ch=c; $('book').value=state.book; chapters(); toTop=true; show(); goTop();
 }
 /* ---------- التنقل بين الإصحاحات بالسحب ---------- */
 let sw=null;
@@ -439,7 +449,7 @@ document.addEventListener('touchstart',e=>{
 document.addEventListener('touchend',e=>{
   if(!sw) return;
   const t=e.changedTouches[0], dx=t.clientX-sw.x, dy=t.clientY-sw.y, dt=Date.now()-sw.t; sw=null;
-  if(Math.abs(dx)<70 || Math.abs(dy)>Math.abs(dx)*.6 || dt>700 || !getSelection().isCollapsed) return;
+  if(Math.abs(dx)<50 || Math.abs(dy)>Math.abs(dx)*.75 || dt>800 || !getSelection().isCollapsed) return;
   // العربية تُقرأ من اليمين: السحب لليمين = الإصحاح التالي، وفي اللغات الأخرى العكس
   step((dx>0)===(current()?.dir==='rtl') ? 1 : -1);
 },{passive:true});
@@ -450,8 +460,8 @@ addEventListener('keydown',e=>{
   step(e.key===next ? 1 : -1);
 });
 $('tr').onchange=e=>{state.tr=e.target.value; $('settings').close(); loadBooks().catch(fail)};
-$('book').onchange=e=>{state.book=e.target.value; state.ch=1; chapters(); show()};
-$('ch').onchange=e=>{state.ch=+e.target.value; show()};
+$('book').onchange=e=>{state.book=e.target.value; state.ch=1; chapters(); toTop=true; show(); goTop()};
+$('ch').onchange=e=>{state.ch=+e.target.value; toTop=true; show(); goTop()};
 function size(n){ state.size=Math.max(16,Math.min(48,state.size+n)); document.documentElement.style.setProperty('--size',state.size+'px'); save(); redraw() }
 $('bigger').onclick=()=>size(2); $('smaller').onclick=()=>size(-2);
 addEventListener('resize', redraw);
