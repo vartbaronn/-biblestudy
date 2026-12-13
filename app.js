@@ -1,6 +1,6 @@
 // للتعديل: الألوان والأدوات في أول الملف
 const COLORS = ['#ffe14d','#ffb347','#ff6b6b','#ff8ad8','#c99bff','#8fa8ff','#66d9ff','#5ee6c5','#8ee05f','#c8d96f','#c9a27e','#bdbdbd','#d00000','#0047ff','#007a33','#7b2cbf','#000000'];
-const TOOLS = [['read','قراءة'],['letter','حرف'],['word','كلمة'],['verse','آية'],['select','تحديد'],['copy','نسخ'],['erase','ممحاة'],['pen','قلم']];
+const TOOLS = [['read','قراءة'],['pen','✎ قلم'],['letter','حرف'],['word','كلمة'],['verse','آية'],['select','تحديد'],['copy','نسخ'],['erase','ممحاة']];
 const DRAW = ['pen', ...Object.keys(SHAPES)];
 // لإضافة ترجمة: ضع ملفها بجانب التطبيق وأضف سطراً هنا (وفي sw.js)
 const translations = [
@@ -47,6 +47,9 @@ function toolbar(){
   document.body.classList.toggle('drawing', DRAW.includes(tool));
   document.body.classList.toggle('marking', ['letter','word','verse','erase','copy'].includes(tool));
   markShape();
+  const all=btn('مسح كل الإصحاح',false,eraseAll); all.id='eraseAll';
+  if(tool==='erase') $('colors').replaceChildren(all);
+  $('barName').textContent=TOOLS.find(t=>t[0]===tool)?.[1] || SHAPES[tool]?.[0] || '';
   paint(); // التلوين يبقى ظاهراً في كل الأوضاع
 }
 function btn(label,on,fn){ const b=document.createElement('button'); b.textContent=label; b.className=on?'on':''; b.onclick=fn; return b }
@@ -101,7 +104,7 @@ function charAt(node,x,y){
   }
 }
 $('text').addEventListener('click', ev=>{
-  if(!['letter','word','verse','erase','copy'].includes(tool)) return;
+  if(!['letter','word','verse','copy'].includes(tool)) return;
   const el = ev.target.closest('.vtext'); if(!el) return;
   const v = el.dataset.v, node = el.firstChild;
   if(tool==='copy') return copyVerse(el);
@@ -109,10 +112,6 @@ $('text').addEventListener('click', ev=>{
   const hit = charAt(node,ev.clientX,ev.clientY); if(!hit) return;
   let [s,e]=hit;
   if(tool==='letter') return addMark(v,s,e);
-  if(tool==='erase'){
-    data.marks[key()] = (data.marks[key()]||[]).filter(m=>!(m.v===v && m.s<el.map[e] && m.e>el.map[s]));
-    save(); return paint();
-  }
   while(s>0 && !/\s/.test(node.data[s-1])) s--;
   while(e<node.length && !/\s/.test(node.data[e])) e++;
   addMark(v,s,e);
@@ -133,13 +132,14 @@ function toast(t){
   const d=Object.assign(document.createElement('div'),{className:'toast',textContent:t}); d.setAttribute('role','status');
   document.body.append(d); setTimeout(()=>d.remove(),2500);
 }
-function copyVerse(el){
-  const book=books.find(b=>b.id===state.book).name;
-  clip=`${el.textContent} (${book} ${state.ch}: ${el.dataset.v})`;
-  const ok=()=>toast('نُسخت الآية');
-  const fallback=()=>toast('نُسخت داخل التطبيق: الصقها في صفحة الملاحظات');
+function copyText(text,done='نُسخت الآية'){
+  clip=text;
+  const ok=()=>toast(done);
+  const fallback=()=>toast('نُسخ داخل التطبيق: الصقه في صفحات الإصحاح');
   navigator.clipboard ? navigator.clipboard.writeText(clip).then(ok,fallback) : fallback();
 }
+const verseRef = el => `${el.textContent} (${books.find(b=>b.id===state.book).name} ${state.ch}: ${el.dataset.v})`;
+const copyVerse = el => copyText(verseRef(el));
 
 /* ---------- الرسم فوق النص (مربوط بالآية) ---------- */
 const svg=$('draw'); let cur=null;
@@ -187,14 +187,54 @@ svg.onpointerup = svg.onpointercancel = ()=>{
   }
   (data.draws[key()] ||= []).push(d); save(); redraw();
 };
-// الممحاة تمسح الرسومات أيضاً: اضغط على الخط المرسوم
+/* ---------- الممحاة: الرسومات أولاً ثم التلوين ---------- */
+function nearStroke(path,x,y,max){ // يعمل في كل المتصفحات
+  const len=path.getTotalLength();
+  for(let l=0;l<=len;l+=4){ const q=path.getPointAtLength(l); if(Math.hypot(q.x-x,q.y-y)<=max) return true }
+  return false;
+}
+function nearChar(node,x,y,max){
+  const re=/\P{M}\p{M}*/gu, r=new Range(); let m, best, dist=max;
+  while((m=re.exec(node.data))){
+    r.setStart(node,m.index); r.setEnd(node,m.index+m[0].length);
+    for(const b of r.getClientRects()){
+      const d=Math.hypot(Math.max(b.left-x,0,x-b.right), Math.max(b.top-y,0,y-b.bottom));
+      if(d<dist || (d===0 && !best)){ dist=d; best=[m.index,m.index+m[0].length] }
+    }
+  }
+  return best;
+}
+function eraseText(x,y){
+  for(const el of Object.values(verses)){
+    const node=el.firstChild; if(!node) continue;
+    const hit=nearChar(node,x,y,16); if(!hit) continue;
+    let [a,z]=hit;
+    while(a>0 && !/\s/.test(node.data[a-1])) a--;
+    while(z<node.length && !/\s/.test(node.data[z])) z++;
+    const v=el.dataset.v, list=data.marks[key()]||[];
+    const left=list.filter(m=>!(m.v===v && m.s<el.map[z] && m.e>el.map[a]));
+    if(left.length<list.length){ data.marks[key()]=left; return true }
+  }
+  return false;
+}
 $('page').addEventListener('click', ev=>{
-  if(tool!=='erase') return;
-  const list=data.draws[key()]||[];
-  const r=svg.getBoundingClientRect(), pt=new DOMPoint(ev.clientX-r.left, ev.clientY-r.top);
-  const hit=[...svg.children].reverse().find(p=>{ p.setAttribute('stroke-width',20); const h=p.isPointInStroke(pt); p.setAttribute('stroke-width',3); return h });
-  if(hit){ list.splice(+hit.dataset.i,1); save(); redraw() }
+  if(tool!=='erase' || ev.target.closest('button,.refs')) return;
+  const list=data.draws[key()]||[], paths=[...svg.children].reverse();
+  const r=svg.getBoundingClientRect(), x=ev.clientX-r.left, y=ev.clientY-r.top;
+  let hit=paths.find(p=>nearStroke(p,x,y,14)), done=false;
+  if(!hit){ done=eraseText(ev.clientX,ev.clientY) }
+  // ضغطة داخل شكل ليس تحتها تلوين تمسح الشكل
+  if(!hit && !done) hit=paths.find(p=>{ const b=p.getBBox(); return x>=b.x && x<=b.x+b.width && y>=b.y && y<=b.y+b.height });
+  if(hit){ list.splice(+hit.dataset.i,1); redraw() }
+  if(hit||done){ save(); paint() } else toast('اضغط على التلوين أو الشكل الذي تريد مسحه');
 });
+function eraseAll(){
+  const b=$('eraseAll');
+  if(!b.dataset.sure){ b.dataset.sure=1; b.textContent='اضغط مرة ثانية للمسح';
+    return setTimeout(()=>{ delete b.dataset.sure; b.textContent='مسح كل الإصحاح' },3000) }
+  delete b.dataset.sure; b.textContent='مسح كل الإصحاح';
+  delete data.marks[key()]; delete data.draws[key()]; save(); paint(); redraw();
+}
 
 /* ---------- لوحة الأشكال ---------- */
 function icon(id){
@@ -213,29 +253,103 @@ $('shapes').append(...Object.keys(SHAPES).map(id=>{
 }));
 $('openShapes').onclick=()=>{ $('shapes').hidden=!$('shapes').hidden };
 
-/* ---------- صفحة ملاحظات قابلة للطي ---------- */
-function notePanel(id){
-  const n = data.notes[id] ||= {text:'',strokes:[],open:false};
-  const div=document.createElement('div'); div.className='note'; div.hidden=!n.open;
-  const ta=document.createElement('textarea'); ta.value=n.text; ta.placeholder='اكتب هنا…';
-  ta.oninput=()=>{n.text=ta.value;save()};
-  const cv=document.createElement('canvas'); cv.width=800; cv.height=520;
-  const g=cv.getContext('2d');
-  const render=()=>{ g.clearRect(0,0,800,520); g.lineWidth=4; g.lineCap=g.lineJoin='round';
-    for(const s of n.strokes){ g.strokeStyle=s.c; g.beginPath(); g.moveTo(...s.p[0]); s.p.forEach(p=>g.lineTo(...p)); g.stroke() } };
-  let line=null;
-  const at=e=>{ const r=cv.getBoundingClientRect(); return [Math.round((e.clientX-r.left)*800/r.width), Math.round((e.clientY-r.top)*520/r.height)] };
-  cv.onpointerdown=e=>{ cv.setPointerCapture(e.pointerId); line={c:color,p:[at(e)]}; n.strokes.push(line); render() };
-  cv.onpointermove=e=>{ if(line){ line.p.push(at(e)); render() } };
-  cv.onpointerup=cv.onpointercancel=()=>{ line=null; save() };
-  const undo=btn('تراجع',false,()=>{n.strokes.pop();save();render()});
-  const paste=btn('لصق الآية المنسوخة',false,()=>{
-    if(!clip) return toast('اختر أداة «نسخ» ثم اضغط على آية');
-    ta.setRangeText(clip,ta.selectionStart,ta.selectionEnd,'end'); ta.oninput();
-  });
-  div.append(ta,paste,cv,undo); render();
-  return div;
+/* ---------- صفحات الإصحاح: كتابة بلوحة المفاتيح والقلم ---------- */
+const chapterKey = () => `${state.book}|${state.ch}`;
+function migrate(){ // ملاحظات الآيات القديمة تنتقل إلى صفحات إصحاحها
+  data.pages ||= {};
+  for(const [id,n] of Object.entries(data.notes||{})){
+    if(!n.text && !n.strokes?.length) continue;
+    const [b,c,v]=id.split('|');
+    (data.pages[`${b}|${c}`] ||= []).push({text:`(آية ${v}) ${n.text}`, strokes:n.strokes||[]});
+  }
+  data.notes={};
 }
+let writeMode='keys'; // keys = لوحة المفاتيح، pen = قلم، rub = ممحاة
+// صفحة واحدة لكل إصحاح: الصفحات القديمة تُدمج فيها دون حذف شيء
+function chapterPage(){
+  const k=chapterKey(), list=data.pages[k]||[];
+  if(list.length>1) data.pages[k]=[{
+    text:list.map(p=>p.text).filter(Boolean).join('\n\n'),
+    strokes:list.flatMap((p,i)=>p.strokes.map(s=>({c:s.c, p:s.p.map(([x,y])=>[x,y+i*800])}))),
+  }];
+  return data.pages[k]?.[0] || {text:'',strokes:[]};
+}
+function renderPages(){
+  const pg=chapterPage(), book=books.find(b=>b.id===state.book);
+  const keep=()=>{ data.pages[chapterKey()]=[pg]; save() };
+  const used=()=>pg.text||pg.strokes.length;
+  const label=()=>$('openPages').textContent='📄 صفحتي'+(used()?' •':'');
+  $('pagesTitle').textContent=`صفحة ${book?.name||''} ${state.ch}`; label();
+
+  const sheet=document.createElement('div'); sheet.className='sheet';
+  const ta=document.createElement('textarea'); ta.value=pg.text; ta.setAttribute('aria-label',$('pagesTitle').textContent);
+  const cv=document.createElement('canvas'); cv.width=800;
+  cv.height=Math.max(1200, ...pg.strokes.flatMap(s=>s.p.map(p=>p[1]+100)));
+  sheet.style.aspectRatio=`800 / ${cv.height}`;
+  const g=cv.getContext('2d');
+  const render=()=>{ g.clearRect(0,0,cv.width,cv.height); g.lineWidth=4; g.lineCap=g.lineJoin='round';
+    for(const s of pg.strokes){ g.strokeStyle=s.c; g.beginPath(); g.moveTo(...s.p[0]); s.p.forEach(p=>g.lineTo(...p)); g.lineTo(...s.p[s.p.length-1]); g.stroke() } };
+  ta.oninput=()=>{ pg.text=ta.value; keep(); label() };
+  let line=null, down=false;
+  const at=e=>{ const r=cv.getBoundingClientRect(); return [Math.round((e.clientX-r.left)*800/r.width), Math.round((e.clientY-r.top)*cv.height/r.height)] };
+  const rub=e=>{ const [x,y]=at(e), n=pg.strokes.length;
+    pg.strokes=pg.strokes.filter(s=>!s.p.some(([a,b])=>Math.hypot(a-x,b-y)<28));
+    if(pg.strokes.length<n){ render(); keep() } };
+  cv.onpointerdown=e=>{ cv.setPointerCapture(e.pointerId); down=true;
+    if(writeMode==='rub') return rub(e);
+    line={c:color,p:[at(e)]}; pg.strokes.push(line); render() };
+  cv.onpointermove=e=>{ if(!down) return; if(writeMode==='rub') return rub(e); line.p.push(at(e)); render() };
+  cv.onpointerup=cv.onpointercancel=()=>{ if(!down) return; down=false; line=null; keep(); label() };
+  sheet.append(ta,cv); render();
+
+  // خيارات طريقة الكتابة
+  const modes=document.createElement('div'); modes.className='bar';
+  const tools=document.createElement('div'); tools.className='bar';
+  const mode=()=>{
+    cv.style.pointerEvents = writeMode==='keys'?'none':'auto';
+    ta.readOnly = writeMode!=='keys';
+    ta.placeholder = writeMode==='keys'?'اكتب هنا…':'';
+    modes.replaceChildren(...[['keys','⌨️ لوحة المفاتيح'],['pen','✎ قلم'],['rub','ممحاة القلم']].map(([id,t])=>
+      btn(t,writeMode===id,()=>{ writeMode=id; mode(); if(id==='keys') ta.focus(); else ta.blur() })));
+    const extra=[];
+    if(writeMode==='keys') extra.push(btn('لصق',false,()=>{
+      if(!clip) return toast('انسخ آية أولاً');
+      ta.setRangeText(clip,ta.selectionStart,ta.selectionEnd,'end'); ta.oninput(); grow(); }));
+    if(writeMode==='pen') extra.push(...COLORS.map(c=>{ const b=btn('',c===color,()=>{ pick(c); mode() });
+        b.classList.add('dot'); b.style.background=c; b.setAttribute('aria-label',c); return b }),
+      btn('تراجع',false,()=>{ pg.strokes.pop(); render(); keep(); label() }));
+    const del=btn('مسح الصفحة',false,()=>{
+      if(!del.dataset.sure){ del.dataset.sure=1; del.textContent='اضغط مرة ثانية للمسح';
+        return setTimeout(()=>{ delete del.dataset.sure; del.textContent='مسح الصفحة' },3000) }
+      delete data.pages[chapterKey()]; save(); renderPages();
+    });
+    extra.push(del); tools.replaceChildren(...extra);
+  };
+  // الصفحة تطول مع النص
+  const grow=()=>{ const need=ta.scrollHeight, w=sheet.clientWidth;
+    if(w && need>ta.clientHeight+2){ cv.height=Math.ceil((need+80)*800/w); sheet.style.aspectRatio=`800 / ${cv.height}`; render() } };
+  ta.addEventListener('input',grow);
+  mode();
+  const head=document.createElement('div'); head.className='head'; head.append(modes,tools);
+  $('pageList').replaceChildren(head,sheet);
+  requestAnimationFrame(grow);
+}
+function showPages(open){
+  const panel=$('pages'); panel.classList.toggle('open',open); panel.inert=!open;
+  if(open) renderPages();
+}
+const openPages=()=>showPages(true);
+$('openPages').onclick=()=>showPages(!$('pages').classList.contains('open'));
+$('closePages').onclick=()=>showPages(false);
+addEventListener('keydown',e=>{ if(e.key==='Escape') showPages(false) });
+// ---------- طي الشريط السفلي ----------
+function bar(){
+  document.querySelector('footer').classList.toggle('closed',!!state.barClosed);
+  $('barToggle').setAttribute('aria-expanded',!state.barClosed);
+  $('barArrow').textContent=state.barClosed?'▲ فتح الأدوات':'▼ طي الأدوات';
+}
+$('barToggle').onclick=()=>{ state.barClosed=!state.barClosed; save(); bar() };
+migrate();
 
 /* ---------- القراءة الصوتية (أصوات الجهاز نفسه) ---------- */
 let reading=0, utterance;
@@ -247,7 +361,7 @@ function stopSpeech(){
 function speak(){
   if(!window.speechSynthesis) return alert('متصفحك لا يدعم القراءة الصوتية');
   const list=[...document.querySelectorAll('.vtext')]; if(!list.length) return;
-  const code={arb:'ar',deu:'de',fra:'fr',eng:'en'}[translations.find(t=>t.id===state.tr)?.language]||'ar';
+  const code={arb:'ar',deu:'de',fra:'fr',eng:'en'}[current()?.language]||'ar';
   const voices=speechSynthesis.getVoices(), voice=voices.find(v=>v.lang.toLowerCase().startsWith(code));
   if(voices.length && !voice) return alert('لا يوجد في جهازك صوت لهذه اللغة. أضفه من إعدادات الجهاز (تحويل النص إلى كلام).');
   stopSpeech(); const me=reading; $('speak').textContent='⏹ إيقاف'; $('stopFloat').hidden=false;
@@ -272,11 +386,45 @@ window.speechSynthesis?.getVoices();
 $('stopFloat').onclick=stopSpeech;
 $('audio').ontoggle=()=>redraw(); // الأشكال تتحرك مع النص
 
+/* ---------- الشواهد ---------- */
+let history_=[];
+const refsFor = n => (state.tr==='lsg' ? window.XREFS_FR : window.XREFS)?.[`${state.book}|${state.ch}|${n}`];
+function addInfo(wrap,p,n){ // أيقونة الكتاب الصغير بعد الآية التي لها شواهد فقط
+  const b=btn('',false,()=>toggleRefs(wrap,p,n));
+  b.className='info'; b.title='الشواهد'; b.setAttribute('aria-label',`شواهد الآية ${n}`);
+  b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1zm0 0v14"/></svg>';
+  p.append(b);
+}
+async function toggleRefs(wrap,p,n){
+    const old=wrap.querySelector('.refs'); if(old){ old.remove(); return redraw() }
+    const refs=(state.xrefs!==false && refsFor(n)) || [];
+    const t=current(), all=await bible(t);
+    const panel=document.createElement('div'); panel.className='refs'; panel.dir=t.dir;
+    const copies=[], el=p.querySelector('.vtext');
+    for(const ref of refs){
+      const [bk,ch,range]=ref.split('|'), [a,z]=range.split('-').map(Number);
+      const book=all.find(x=>x.id===bk); if(!book) continue;
+      const found=book.chapters[ch-1].filter(x=>Array.isArray(x) && x[0]>=a && x[0]<=(z||a));
+      const item=btn('',false,()=>go({b:book,ch:+ch,n:a},true));
+      const title=document.createElement('b'); title.textContent=`${book.name} ${ch}: ${range}`;
+      const text=document.createElement('span'); setText(text,found.map(x=>x[1]).join(' '));
+      item.append(title,text); panel.append(item);
+      const full=`${text.textContent} (${title.textContent})`;
+      copies.push(full); panel.append(btn('📋 نسخ هذا الشاهد',false,()=>copyText(full,'نُسخ الشاهد')));
+    }
+    const bar=document.createElement('div'); bar.className='bar';
+    bar.append(btn('📋 نسخ الآية',false,()=>copyVerse(el)));
+    if(copies.length) bar.append(btn('📋 نسخ الآية مع الشواهد',false,()=>copyText([verseRef(el),...copies].join('\n'),'نُسخت الآية مع الشواهد')));
+    bar.append(btn('✕ إغلاق',false,()=>{ panel.remove(); redraw() }));
+    panel.prepend(bar);
+    wrap.insertBefore(panel,p.nextSibling); redraw();
+}
+
 /* ---------- عرض النص ---------- */
 const flat = c => c.map(x=>typeof x==='string'?x:x.text||(x.heading??'')).join(' ').replace(/\s+/g,' ').trim();
 let request=0;
 async function show(){
-  stopSpeech();
+  stopSpeech(); renderPages();
   const me=++request, want=key(); save();
   $('msg').textContent='جارٍ التحميل…'; $('text').replaceChildren(); svg.replaceChildren(); verses={}; lastSel=[];
   try{
@@ -290,15 +438,10 @@ async function show(){
       if(item.type!=='verse') continue;
       const wrap=document.createElement('div'), p=document.createElement('div'); p.className='verse';
       const id=`${state.book}|${state.ch}|${item.number}`;
-      const num=btn(item.number+' ✎',false,null); num.className='num'+(data.notes[id]?.text||data.notes[id]?.strokes.length?' has':'');
-      const span=document.createElement('span'); span.className='vtext'; span.dataset.v=item.number; setText(span,flat(item.content));
-      let panel;
-      num.onclick=()=>{
-        if(!panel){ panel=notePanel(id); wrap.append(panel); panel.hidden=true }
-        panel.hidden=!panel.hidden; data.notes[id].open=!panel.hidden; save(); redraw();
-      };
-      p.append(num,span); wrap.append(p); $('text').append(wrap); verses[item.number]=span;
-      if(data.notes[id]?.open){ panel=notePanel(id); wrap.append(panel) }
+      const num=document.createElement('span'); num.textContent=item.number; num.className='num';
+      const span=document.createElement('span'); span.className='vtext'; span.dataset.v=item.number; span.textContent='';
+      setText(span,flat(item.content));
+      p.append(num,span); wrap.append(p); if(state.xrefs!==false && refsFor(item.number)?.length) addInfo(wrap,p,item.number); $('text').append(wrap); verses[item.number]=span;
     }
     $('msg').textContent = window.Highlight ? '' : 'التلوين يحتاج إلى متصفح محدّث.';
     await document.fonts.ready;
@@ -316,13 +459,32 @@ async function loadBooks(){
   options($('book'), books.map(b=>[b.id,b.name]), state.book); chapters(); await show();
 }
 function step(n){
+  if(!books.length) return;
   let i=books.findIndex(b=>b.id===state.book), c=state.ch+n;
   if(c<1){ if(!i) return; c=books[--i].numberOfChapters }
   else if(c>books[i].numberOfChapters){ if(i===books.length-1) return; i++; c=1 }
   state.book=books[i].id; state.ch=c; $('book').value=state.book; chapters(); show(); scrollTo(0,0);
 }
-$('prev').onclick=()=>step(-1); $('next').onclick=()=>step(1);
-$('tr').onchange=e=>{state.tr=e.target.value; loadBooks().catch(fail)};
+/* ---------- التنقل بين الإصحاحات بالسحب ---------- */
+let sw=null;
+const swipeOk=el=>!el.closest('button,select,input,textarea,dialog,#pages,#shapes,footer,header,.refs,.note') && !DRAW.includes(tool) && tool!=='select';
+document.addEventListener('touchstart',e=>{
+  sw=(e.touches.length===1 && swipeOk(e.target)) ? {x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now()} : null;
+},{passive:true});
+document.addEventListener('touchend',e=>{
+  if(!sw) return;
+  const t=e.changedTouches[0], dx=t.clientX-sw.x, dy=t.clientY-sw.y, dt=Date.now()-sw.t; sw=null;
+  if(Math.abs(dx)<70 || Math.abs(dy)>Math.abs(dx)*.6 || dt>700 || !getSelection().isCollapsed) return;
+  // العربية تُقرأ من اليمين: السحب لليمين = الإصحاح التالي، وفي اللغات الأخرى العكس
+  step((dx>0)===(current()?.dir==='rtl') ? 1 : -1);
+},{passive:true});
+// على الحاسوب: الأسهم
+addEventListener('keydown',e=>{
+  if(!['ArrowLeft','ArrowRight'].includes(e.key) || e.target.closest?.('input,textarea,select') || document.querySelector('dialog[open]') || $('pages').classList.contains('open')) return;
+  const next = current()?.dir==='rtl' ? 'ArrowLeft' : 'ArrowRight';
+  step(e.key===next ? 1 : -1);
+});
+$('tr').onchange=e=>{state.tr=e.target.value; $('settings').close(); loadBooks().catch(fail)};
 $('book').onchange=e=>{state.book=e.target.value; state.ch=1; chapters(); show()};
 $('ch').onchange=e=>{state.ch=+e.target.value; show()};
 function size(n){ state.size=Math.max(16,Math.min(48,state.size+n)); document.documentElement.style.setProperty('--size',state.size+'px'); save(); redraw() }
@@ -337,12 +499,12 @@ $('file').onchange=async e=>{
   try{ const d=JSON.parse(await e.target.files[0].text());
     if(!d.marks||!d.draws||!d.notes) throw 0;
     if(!confirm('سيتم استبدال دراستك الحالية. متابعة؟')) return;
-    Object.assign(data,d); save(); show();
+    Object.assign(data,d); migrate(); save(); show();
   }catch{ alert('الملف غير صالح') }
 };
 function fail(){ $('msg').textContent=missing() }
 async function start(){
-  toolbar(); size(0); $('msg').textContent='جارٍ التحميل…';
+  bar(); toolbar(); size(0); $('msg').textContent='جارٍ التحميل…';
   if(!current()) state.tr='vd';
   options($('tr'), translations.map(t=>[t.id,t.name]), state.tr);
   await loadBooks();
@@ -359,7 +521,7 @@ function look(){
   $('page').style.setProperty('--font',state.font||'Amiri,serif');
   $('page').style.setProperty('--weight',state.bold?700:400);
   $('font').value=state.font||'Amiri,serif'; $('bold').checked=!!state.bold;
-  $('night').checked=dark(); $('tashkeel').checked=state.tashkeel!==false;
+  $('xrefs').checked=state.xrefs!==false; $('night').checked=dark(); $('tashkeel').checked=state.tashkeel!==false;
   $('textColor').value=c || (dark()?'#e8e3d6':'#1d1a16');
 }
 $('openSettings').onclick=()=>$('settings').showModal();
@@ -370,10 +532,10 @@ $('textReset').onclick=()=>{ delete state.text?.[dark()?'dark':'light']; save();
 const refont=()=>{ save(); look(); document.fonts.ready.then(redraw) };
 $('font').onchange=e=>{ state.font=e.target.value; refont() };
 $('bold').onchange=e=>{ state.bold=e.target.checked; refont() };
+$('xrefs').onchange=e=>{ state.xrefs=e.target.checked; save(); show() };
 $('tashkeel').onchange=e=>{
   state.tashkeel=e.target.checked; save(); stopSpeech(); lastSel=[];
-  for(const el of Object.values(verses)) setText(el,el.full);
-  paint(); redraw();
+  show();
 };
 look();
 
@@ -395,7 +557,8 @@ async function search(){
     const text=document.createElement('span'); setText(text,x.t); el.append(ref,text); return el;
   }));
 }
-async function go(x){
+async function go(x,remember){
+  if(remember){ history_.push({book:state.book, ch:state.ch, y:scrollY}); $('back').hidden=false }
   $('search').close();
   Object.assign(state,{book:x.b.id, ch:x.ch});
   await loadBooks();

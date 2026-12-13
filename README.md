@@ -10,5 +10,7 @@
 كلها ملكية عامة، من eBible.org، وتعمل بدون إنترنت:
 فان دايك (vandyck.js)، World English Bible (web.js)، Luther 1912 (luther.js)، Louis Segond 1910 (segond.js).
 
+الشواهد (refs.js) مستخرجة من ملف Louis Segond 1910 (ملكية عامة) على eBible.org.
+
 ## التعديل
-الألوان والأدوات والترجمات في أول ملف app.js. بعد التعديل غيّر bible-v10 في sw.js.
+الألوان والأدوات والترجمات في أول ملف app.js. بعد التعديل غيّر bible-v17 في sw.js.

@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>الكتاب المقدس الدراسي</title>
 <link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="الكتاب المقدس">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Naskh+Arabic:wght@400;700&family=Scheherazade+New:wght@400;700&family=Cairo:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -17,7 +20,7 @@ header{top:0;border-bottom:1px solid var(--line);padding-top:max(6px,env(safe-ar
 footer{bottom:0;border-top:1px solid var(--line);flex-direction:column;padding-bottom:max(6px,env(safe-area-inset-bottom))}
 .row{display:flex;gap:6px;overflow-x:auto;align-items:center;flex-shrink:0}
 button,select,input[type=color]{font:inherit;font-size:15px;height:38px;border:1px solid var(--line);background:var(--btn);color:var(--fg);border-radius:8px;padding:0 10px;flex-shrink:0}
-select{max-width:42vw}
+select{max-width:36vw}
 button.on{background:#2d5a47;color:#fff}
 .dot{width:32px;height:32px;border-radius:50%;padding:0}
 .dot.on{outline:3px solid #2d5a47}
@@ -55,26 +58,51 @@ dialog label{display:flex;gap:8px;align-items:center;margin:14px 0;flex-wrap:wra
 #shapes{position:fixed;top:calc(env(safe-area-inset-top,0px) + 54px);inset-inline:8px;max-width:520px;margin:auto;max-height:45vh;overflow-y:auto;z-index:12;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px}
 #shapes button{height:44px;padding:0;display:grid;place-items:center}
 #shapes[hidden]{display:none}
+.xref{font-family:system-ui;font-size:13px;height:28px;padding:0 8px;border-radius:14px;user-select:none;-webkit-user-select:none;vertical-align:middle}
+.refs{border-inline-start:3px solid #2d5a47;padding-inline-start:8px;margin-bottom:10px}
+.refs[hidden]{display:none}
+.refs button{display:block;width:100%;height:auto;text-align:start;margin:6px 0;padding:8px 10px;font-size:.8em;font-family:var(--font,Amiri,serif);line-height:1.9}
+.refs b{display:block;font-family:system-ui;font-size:13px}
+#back{position:fixed;right:8px;top:calc(env(safe-area-inset-top,0px) + 60px);z-index:11}
+#pages{position:fixed;top:0;inset-inline:0;margin-inline:auto;max-width:620px;height:88%;z-index:15;background:var(--bg);border:1px solid var(--line);border-radius:0 0 18px 18px;box-shadow:0 10px 40px #0006;overflow-y:auto;padding:calc(env(safe-area-inset-top,0px) + 8px) 12px 16px;transform:translateY(-110%);visibility:hidden;transition:transform .35s ease,visibility .35s}
+#pages.open{transform:none;visibility:visible}
+#pages .top{display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:0;background:var(--bg);padding:4px 0;z-index:1}
+.head .bar{flex-wrap:nowrap;overflow-x:auto;align-items:center}
+.sheet{position:relative;width:100%;background:#fff;border:1px solid var(--line);border-radius:10px}
+.sheet textarea,.sheet canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:10px}
+.sheet textarea{border:0;background:transparent;color:#1d1a16;resize:none;overflow:hidden;font-family:system-ui;font-size:18px;line-height:1.8;padding:12px}
+.sheet canvas{touch-action:none}
+#barToggle{height:28px;font-size:13px;width:100%}
+#bars{display:flex;flex-direction:column;gap:6px;overflow:hidden;max-height:100px;transition:max-height .3s ease,opacity .3s,margin .3s}
+footer.closed #bars{max-height:0;opacity:0;visibility:hidden;margin-top:-6px}
+@media (prefers-reduced-motion:reduce){#pages,#bars{transition:none}}
+.note{margin:8px 0}
+.note canvas{height:auto!important;aspect-ratio:1}
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.refs .bar button{display:inline-block;width:auto;height:38px;margin:0;padding:0 10px;font-family:system-ui;font-size:14px}
+.info{position:relative;z-index:2;display:inline-grid;place-items:center;width:30px;height:30px;padding:0;margin-inline-start:2px;border:0;background:none;vertical-align:middle;opacity:.75;user-select:none;-webkit-user-select:none}
+.info svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 </style>
 </head>
 <body>
 <header>
- <button id="openShapes" aria-label="الأشكال">أشكال</button>
- <button id="openSearch" aria-label="بحث">🔍</button><button id="openSettings" aria-label="الإعدادات">⚙️</button>
- <select id="tr" aria-label="الترجمة"></select>
  <select id="book" aria-label="السفر"></select>
  <select id="ch" aria-label="الإصحاح"></select>
- <button id="prev">السابق</button><button id="next">التالي</button>
- <button id="smaller">أ−</button><button id="bigger">أ+</button>
- <button id="export">حفظ نسخة</button><button id="import">استرجاع</button>
- <input type="file" id="file" accept=".json" hidden>
+ <button id="openPages">📄 صفحتي</button>
+ <button id="openShapes" aria-label="الأشكال">أشكال</button>
+ <button id="openSearch" aria-label="بحث">🔍</button>
+ <button id="openSettings" aria-label="المزيد من الخيارات">⋮</button>
 </header>
 <div id="shapes" hidden></div>
 <main><details id="audio"><summary>🔊 القراءة الصوتية</summary><div><button id="speak">🔊 استماع</button><select id="rate" aria-label="سرعة القراءة"><option value="0.7">بطيء</option><option value="1" selected>عادي</option><option value="1.3">سريع</option></select></div></details>
+
+<button id="back" hidden>↩ رجوع</button>
 <button id="stopFloat" hidden>⏹ إيقاف</button>
 <div id="msg"></div><div id="page"><div id="text"></div><svg id="draw"></svg></div></main>
 <dialog id="settings">
  <form method="dialog"><button>إغلاق</button></form>
+ <label>الترجمة <select id="tr" aria-label="الترجمة"></select></label>
+ <label>حجم الخط <button type="button" id="smaller" aria-label="تصغير الخط">أ−</button><button type="button" id="bigger" aria-label="تكبير الخط">أ+</button></label>
  <label><input type="checkbox" id="tashkeel"> إظهار التشكيل</label>
  <label>نوع الخط <select id="font">
   <option value="Amiri,serif">أميري</option>
@@ -84,20 +112,31 @@ dialog label{display:flex;gap:8px;align-items:center;margin:14px 0;flex-wrap:wra
   <option value="system-ui,sans-serif">خط الجهاز</option>
  </select></label>
  <label><input type="checkbox" id="bold"> خط عريض</label>
+ <label><input type="checkbox" id="xrefs"> إظهار الشواهد</label>
  <label><input type="checkbox" id="night"> الوضع الليلي</label>
  <label>لون النص <input type="color" id="textColor"> <button type="button" id="textReset">اللون الأصلي</button></label>
+ <label>النسخ الاحتياطي <button type="button" id="export">حفظ نسخة</button><button type="button" id="import">استرجاع</button></label>
+ <input type="file" id="file" accept=".json" hidden>
 </dialog>
 <dialog id="search">
  <form method="dialog"><button>إغلاق</button></form>
  <label><input id="q" type="search" placeholder="كلمة أو عبارة من الآية"></label>
  <div id="count" role="status"></div><div id="results"></div>
 </dialog>
+<aside id="pages" aria-label="صفحات الإصحاح" inert>
+ <div class="top"><b id="pagesTitle"></b><button id="closePages">✕ إغلاق</button></div>
+ <div id="pageList"></div>
+</aside>
 <footer>
+ <button id="barToggle"><span id="barArrow"></span> · <span id="barName"></span></button>
+ <div id="bars">
  <div class="row" id="tools"></div>
  <div class="row" id="colors"></div>
+ </div>
 </footer>
 <script src="vandyck.js"></script>
 <script src="shapes.js"></script>
+<script src="refs.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
