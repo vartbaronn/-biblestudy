@@ -351,41 +351,6 @@ function bar(){
 $('barToggle').onclick=()=>{ state.barClosed=!state.barClosed; save(); bar() };
 migrate();
 
-/* ---------- القراءة الصوتية (أصوات الجهاز نفسه) ---------- */
-let reading=0, utterance;
-function stopSpeech(){
-  reading++; window.speechSynthesis?.cancel();
-  document.querySelector('.reading')?.classList.remove('reading');
-  $('speak').textContent='🔊 استماع'; $('stopFloat').hidden=true;
-}
-function speak(){
-  if(!window.speechSynthesis) return alert('متصفحك لا يدعم القراءة الصوتية');
-  const list=[...document.querySelectorAll('.vtext')]; if(!list.length) return;
-  const code={arb:'ar',deu:'de',fra:'fr',eng:'en'}[current()?.language]||'ar';
-  const voices=speechSynthesis.getVoices(), voice=voices.find(v=>v.lang.toLowerCase().startsWith(code));
-  if(voices.length && !voice) return alert('لا يوجد في جهازك صوت لهذه اللغة. أضفه من إعدادات الجهاز (تحويل النص إلى كلام).');
-  stopSpeech(); const me=reading; $('speak').textContent='⏹ إيقاف'; $('stopFloat').hidden=false;
-  // يبدأ من أول آية ظاهرة على الشاشة
-  let i=Math.max(0,list.findIndex(el=>el.getBoundingClientRect().bottom>80));
-  const nextVerse=()=>{
-    if(me!==reading) return;
-    const el=list[i++]; if(!el) return stopSpeech();
-    document.querySelector('.reading')?.classList.remove('reading');
-    el.parentElement.classList.add('reading'); el.scrollIntoView({block:'center',behavior:'smooth'});
-    utterance=new SpeechSynthesisUtterance(el.full.replace(/ٱ/g,'ا'));
-    utterance.lang=voice?.lang||code; if(voice) utterance.voice=voice;
-    utterance.rate=+$('rate').value;
-    utterance.onend=nextVerse;
-    utterance.onerror=()=>{ if(me===reading) stopSpeech() };
-    speechSynthesis.speak(utterance);
-  };
-  nextVerse();
-}
-$('speak').onclick=()=> $('speak').textContent.startsWith('⏹') ? stopSpeech() : speak();
-window.speechSynthesis?.getVoices();
-$('stopFloat').onclick=stopSpeech;
-$('audio').ontoggle=()=>redraw(); // الأشكال تتحرك مع النص
-
 /* ---------- الشواهد ---------- */
 let history_=[];
 const refsFor = n => (state.tr==='lsg' ? window.XREFS_FR : window.XREFS)?.[`${state.book}|${state.ch}|${n}`];
@@ -424,7 +389,7 @@ async function toggleRefs(wrap,p,n){
 const flat = c => c.map(x=>typeof x==='string'?x:x.text||(x.heading??'')).join(' ').replace(/\s+/g,' ').trim();
 let request=0;
 async function show(){
-  stopSpeech(); renderPages();
+  renderPages();
   const me=++request, want=key(); save();
   $('msg').textContent='جارٍ التحميل…'; $('text').replaceChildren(); svg.replaceChildren(); verses={}; lastSel=[];
   try{
@@ -534,7 +499,7 @@ $('font').onchange=e=>{ state.font=e.target.value; refont() };
 $('bold').onchange=e=>{ state.bold=e.target.checked; refont() };
 $('xrefs').onchange=e=>{ state.xrefs=e.target.checked; save(); show() };
 $('tashkeel').onchange=e=>{
-  state.tashkeel=e.target.checked; save(); stopSpeech(); lastSel=[];
+  state.tashkeel=e.target.checked; save(); lastSel=[];
   show();
 };
 look();

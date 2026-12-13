@@ -39,10 +39,6 @@ body.marking #page{-webkit-touch-callout:none}
 .note textarea{width:100%;min-height:90px;font:inherit;direction:auto}
 .note canvas{width:100%;height:260px;background:#fff;border:1px solid var(--line);border-radius:8px;touch-action:none;display:block;margin:6px 0}
 #msg{font-family:system-ui;font-size:16px;line-height:1.8}
-#audio{border:1px solid var(--line);border-radius:10px;padding:6px 12px;margin-bottom:12px}
-#audio summary{cursor:pointer;line-height:34px}
-#audio div{display:flex;gap:6px;padding:6px 0}
-#stopFloat{position:fixed;left:8px;top:calc(env(safe-area-inset-top,0px) + 60px);z-index:11}
 .verse.reading{background:var(--read);border-radius:8px}
 .note textarea{background:var(--btn);color:var(--fg)}
 #page{color:var(--text,var(--fg))}
@@ -94,10 +90,8 @@ footer.closed #bars{max-height:0;opacity:0;visibility:hidden;margin-top:-6px}
  <button id="openSettings" aria-label="المزيد من الخيارات">⋮</button>
 </header>
 <div id="shapes" hidden></div>
-<main><details id="audio"><summary>🔊 القراءة الصوتية</summary><div><button id="speak">🔊 استماع</button><select id="rate" aria-label="سرعة القراءة"><option value="0.7">بطيء</option><option value="1" selected>عادي</option><option value="1.3">سريع</option></select></div></details>
-
+<main>
 <button id="back" hidden>↩ رجوع</button>
-<button id="stopFloat" hidden>⏹ إيقاف</button>
 <div id="msg"></div><div id="page"><div id="text"></div><svg id="draw"></svg></div></main>
 <dialog id="settings">
  <form method="dialog"><button>إغلاق</button></form>
